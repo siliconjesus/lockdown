@@ -45,6 +45,8 @@
 #              platform_restore_entry TYPE A B C   undo one non-file manifest
 #                                                  entry; return 1 if unknown
 #              platform_rollback_finish RUN_DIR    after files are restored
+#   optional   platform_begin   right after the run directory is created,
+#                               before any change (e.g. snapshot live state)
 #
 # Portability: under sudo, macOS runs /bin/bash 3.2 with BSD userland. Keep
 # this file and lib/macos-lockdown.sh 3.2-safe (no empty "${array[@]}" under
@@ -127,7 +129,8 @@ prepend_line() {
 # Ports sshd is configured to listen on (falls back to 22).
 ssh_ports() {
 	local ports
-	ports=$(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' | sort -u) || true
+	# OpenSSH 10.6+ prints keywords in mixed case ("Port"), older ones lowercase.
+	ports=$(sshd -T 2>/dev/null | awk 'tolower($1) == "port" { print $2 }' | sort -u) || true
 	echo "${ports:-22}"
 }
 
@@ -393,7 +396,7 @@ harden_ssh() {
 	fi
 
 	# OpenSSH 8.7 renamed ChallengeResponseAuthentication.
-	if sshd -T 2>/dev/null | grep -q '^kbdinteractiveauthentication'; then
+	if sshd -T 2>/dev/null | grep -qi '^kbdinteractiveauthentication'; then
 		kbd_key=KbdInteractiveAuthentication
 	else
 		kbd_key=ChallengeResponseAuthentication
@@ -475,6 +478,7 @@ apply() {
 	if ((DO_SSH)); then preflight_ssh; fi
 	confirm
 	init_run
+	if declare -F platform_begin >/dev/null; then platform_begin; fi
 
 	if ((DO_UPGRADE)); then platform_upgrade; fi
 	platform_install_packages

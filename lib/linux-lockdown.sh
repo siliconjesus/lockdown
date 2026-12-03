@@ -37,7 +37,12 @@ platform_check() {
 
 ### systemd units ###
 
-unit_exists() { systemctl list-unit-files --no-legend "$1" 2>/dev/null | grep -q .; }
+# list-unit-files matches whole file names, so "sshd" must become "sshd.service".
+unit_exists() {
+	local u=$1
+	[[ $u == *.* ]] || u=$u.service
+	systemctl list-unit-files --no-legend "$u" 2>/dev/null | grep -q .
+}
 
 # save_unit UNIT: record whether a unit was enabled/active before we touch it.
 save_unit() {
@@ -138,7 +143,9 @@ net.ipv4.tcp_syncookies = 1
 kernel.kptr_restrict = 2
 kernel.dmesg_restrict = 1
 kernel.yama.ptrace_scope = 1
-kernel.unprivileged_bpf_disabled = 1
+# 2 blocks unprivileged BPF like 1 does, but 1 cannot be undone without a
+# reboot, which would break --rollback.
+kernel.unprivileged_bpf_disabled = 2
 net.core.bpf_jit_harden = 2
 fs.protected_hardlinks = 1
 fs.protected_symlinks = 1
@@ -146,18 +153,23 @@ fs.suid_dumpable = 0
 EOF
 }
 
-platform_system_settings() {
-	# Deleting the file on rollback would not undo values already applied to
-	# the running kernel, so remember those too.
-	if ! ((DRY_RUN)) && [[ ! -e $RUN_DIR/sysctl.prev ]]; then
-		local key val
-		sysctl_content | while read -r key _; do
-			[[ -z $key || $key == \#* ]] && continue
-			val=$(sysctl -n "$key" 2>/dev/null) || continue
-			printf '%s=%s\n' "$key" "$val"
-		done >"$RUN_DIR/sysctl.prev"
-	fi
+# Deleting our sysctl file on rollback would not undo values already applied
+# to the running kernel, and 'ufw enable' applies its own sysctl file during
+# the firewall step. So snapshot every live value before anything changes.
+platform_begin() {
+	((DRY_RUN)) && return 0
+	sysctl -a 2>/dev/null | sed 's/ = /=/' >"$RUN_DIR/sysctl.prev" || true
+}
 
+# Keys lockdown may have changed: ours, plus ufw's (written key/with/slashes).
+sysctl_touched_keys() {
+	sysctl_content | awk '/^[a-z]/ { print $1 }'
+	if [[ -r /etc/ufw/sysctl.conf ]]; then
+		sed -n 's/^[[:space:]]*\([a-z][^=[:space:]]*\)[[:space:]]*=.*/\1/p' /etc/ufw/sysctl.conf | tr / .
+	fi
+}
+
+platform_system_settings() {
 	sysctl_content | write_file "$SYSCTL_FILE"
 	if ((DRY_RUN)); then
 		log "would apply with 'sysctl --system'"
@@ -178,12 +190,17 @@ platform_restore_entry() {
 platform_rollback_finish() {
 	local dir=$1 a b i
 
-	# Running kernel values
+	# Running kernel values: only keys lockdown touches, only if they differ
 	if [[ -s $dir/sysctl.prev ]]; then
 		log "restoring previous kernel parameters"
-		while IFS='=' read -r -u 3 a b; do
-			run sysctl -q -w "$a=$b" || warn "could not restore $a"
-		done 3<"$dir/sysctl.prev"
+		local key prev cur
+		while read -r -u 3 key; do
+			prev=$(awk -v k="$key" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$dir/sysctl.prev")
+			[[ -n $prev ]] || continue
+			cur=$(sysctl -n "$key" 2>/dev/null) || continue
+			[[ $cur == "$prev" ]] && continue
+			run sysctl -q -w "$key=$prev" || warn "could not restore $key"
+		done 3< <(sysctl_touched_keys | sort -u)
 	fi
 
 	# Firewall picks up its restored files

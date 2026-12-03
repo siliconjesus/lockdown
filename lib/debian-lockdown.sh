@@ -22,6 +22,12 @@ APT_UPDATED=0
 
 distro_check() {
 	command -v apt-get >/dev/null || die "apt-get not found"
+	# With socket activation (Ubuntu 24.04+) ssh.service, which creates
+	# /run/sshd, may not have run since boot, and sshd -t/-T refuse to work
+	# without it. It is an empty runtime directory on tmpfs.
+	if [[ ! -d /run/sshd ]] && command -v sshd >/dev/null; then
+		mkdir -p -m 0755 /run/sshd
+	fi
 }
 
 apt_update() {

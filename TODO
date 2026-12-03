@@ -1,8 +1,9 @@
 Items that need to be addressed.
 
 * Test on real macOS (only simulated so far), including under /bin/bash 3.2
-* Test on a real Arch install (only simulated so far)
 * Arch: optional download-only update timer (checkupdates -d)
+* tests: Fedora VM (no stable "latest" cloud image URL), checksum-verify
+  downloaded images, macOS (UTM/tart), optional Proxmox backend for vms.sh
 * Optional fail2ban (needs EPEL on RHEL)
 * auditd rules, password-quality/faillock (pam) settings
 * Optional SELinux/AppArmor enforcement rather than just reporting

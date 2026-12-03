@@ -68,7 +68,7 @@ root-only, mode 0700:
                 files it creates are noted so rollback deletes them
   manifest      which files, services (enabled/running), packages, macOS
                 preference values and firewall settings it touched
-  sysctl.prev   the live kernel values before they were changed
+  sysctl.prev   the live kernel values when the run started (Linux)
   info          date, OS, and the options used
 
   sudo ./lockdown.sh --list-runs        # show recorded runs
@@ -98,6 +98,22 @@ file that is group- or world-writable, since it runs as root.
 
 To add a platform, write lib/<name>-lockdown.sh implementing that contract and
 add it to detect_os and load_platform in lockdown.sh.
+
+Testing
+-------
+tests/ runs lockdown against every distro in tests/targets.conf:
+
+  tests/containers.sh               # dry run in podman containers (fast)
+  tests/containers.sh --apply       # apply, check, roll back, compare
+  tests/vms.sh                      # the same in throwaway KVM VMs, plus
+                                    # kernel values and fresh SSH logins
+  tests/vms.sh arch ubuntu2404      # just these targets
+
+Containers share the host kernel, so they cannot check kernel values and
+their firewalls run in their own network namespace. The VMs boot the official
+cloud images copy-on-write (downloads are cached in ~/.cache/lockdown-tests),
+need /dev/kvm but no root or libvirt, and are deleted afterwards. Logs go to
+~/.cache/lockdown-tests/logs.
 
 Usage
 -----
