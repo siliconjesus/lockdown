@@ -2,7 +2,8 @@
 #
 # lib/linux-lockdown.sh - shared Linux support for lockdown.sh
 #
-# Sourced by lockdown.sh before rhel-lockdown.sh or debian-lockdown.sh.
+# Sourced by lockdown.sh before the distro file (rhel-, debian- or
+# arch-lockdown.sh), which may override LINUX_BASE_PKGS.
 # Implements the platform_* hooks common to every systemd distro and leaves
 # these for the distro file to provide:
 #

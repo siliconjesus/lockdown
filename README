@@ -10,6 +10,8 @@ Supported
                 (dnf, firewalld, dnf-automatic)
   Debian family Debian 11+, Ubuntu 20.04+
                 (apt, ufw, unattended-upgrades)
+  Arch          Arch Linux and derivatives (ID_LIKE=arch), rolling
+                (pacman, ufw)
   macOS         13 Ventura and newer, Intel and Apple Silicon
                 (softwareupdate, Application Firewall, defaults)
 
@@ -18,7 +20,7 @@ What it does
   1. Installs pending package updates.
   2. Firewall: default-deny inbound. SSH (on whatever port sshd uses) is always
      allowed; open anything else with -p. Everything else currently open is
-     CLOSED. On Ubuntu/Debian SSH is rate-limited with `ufw limit`.
+     CLOSED. On Debian/Ubuntu/Arch SSH is rate-limited with `ufw limit`.
   3. sshd: writes /etc/ssh/sshd_config.d/00-lockdown.conf (root login off,
      MaxAuthTries 3, no X11 forwarding, idle timeouts, a warning banner) and
      validates it with `sshd -t` before reloading; it rolls back on failure.
@@ -29,6 +31,16 @@ What it does
      ptrace scope, unprivileged BPF off) protections.
   5. Turns on automatic security updates.
   6. Reports whether SELinux / AppArmor is enforcing (it does not change it).
+
+On Arch:
+  - Every pacman install also syncs and upgrades (-Syu), because Arch does not
+    support partial upgrades. archlinux-keyring is refreshed first.
+  - ufw replaces any enabled firewalld/nftables/iptables service (rollback
+    turns them back on), and ufw.service is enabled at boot.
+  - sshd is enabled and started, since Arch never enables services itself.
+  - No automatic updates: Arch does not support unattended upgrades, so that
+    step only explains why. If arch-audit is installed, the report lists
+    packages with known vulnerabilities.
 
 On macOS the same steps map to:
   1. softwareupdate --install --all (never reboots; on Apple Silicon, macOS
@@ -74,7 +86,9 @@ Layout
                           sshd hardening and the overall flow
   lib/linux-lockdown.sh   shared Linux: systemd units, sysctl, users, packages
   lib/rhel-lockdown.sh    dnf, firewalld, dnf-automatic, SELinux
-  lib/debian-lockdown.sh  apt, ufw, unattended-upgrades, AppArmor
+  lib/debian-lockdown.sh  apt, unattended-upgrades, AppArmor
+  lib/arch-lockdown.sh    pacman, firewall service handover, arch-audit
+  lib/ufw-lockdown.sh     ufw rules and rollback, shared by Debian and Arch
   lib/macos-lockdown.sh   softwareupdate, Application Firewall, defaults
 
 lockdown.sh sources the right lib files after detecting the OS and only calls

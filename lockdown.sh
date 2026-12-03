@@ -23,12 +23,15 @@
 #   lib/linux-lockdown.sh   shared Linux: systemd, sysctl, users, packages
 #   lib/rhel-lockdown.sh    RHEL/Rocky/Alma/CentOS Stream 8+, Fedora
 #   lib/debian-lockdown.sh  Debian 11+, Ubuntu 20.04+
+#   lib/arch-lockdown.sh    Arch Linux and derivatives
+#   lib/ufw-lockdown.sh     ufw, shared by Debian and Arch
 #   lib/macos-lockdown.sh   macOS 13+
 #
 # Platform contract. The lib files are sourced (not executed) after OS
 # detection and must provide:
 #   variables  STATE_ROOT     where run records live
 #              FIREWALL_DESC  SYSTEM_DESC   one-line descriptions for the prompt
+#              AUTOUPDATE_DESC   optional, same
 #   functions  platform_check             verify tools / supported version
 #              platform_upgrade           install pending updates
 #              platform_install_packages  install what lockdown needs
@@ -50,7 +53,7 @@
 
 set -euo pipefail
 
-readonly LOCKDOWN_VERSION="2.2.0"
+readonly LOCKDOWN_VERSION="2.3.0"
 readonly PROG="${0##*/}"
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib"
 readonly LIB_DIR
@@ -86,7 +89,7 @@ DO_AUTOUPDATE=1
 EXTRA_PORTS=()
 
 # Filled in by detect_os / preflight_ssh
-FAMILY=""           # rhel | debian | macos
+FAMILY=""           # rhel | debian | arch | macos
 OS_NAME=""
 OS_ID=""            # Linux only, from /etc/os-release
 OS_ID_LIKE=""
@@ -234,7 +237,8 @@ Usage: $PROG [options]
 
 Applies a baseline hardening profile: patches the system, enables the host
 firewall, hardens sshd, tightens kernel/system settings and turns on
-automatic security updates. Runs on RHEL/Fedora, Debian/Ubuntu and macOS.
+automatic security updates. Runs on RHEL/Fedora, Debian/Ubuntu, Arch and
+macOS.
 
 Options:
   -n, --dry-run           Show what would change without changing anything
@@ -320,6 +324,7 @@ detect_os() {
 	case " $OS_ID $OS_ID_LIKE " in
 		*" rhel "*|*" fedora "*|*" centos "*) FAMILY=rhel ;;
 		*" debian "*|*" ubuntu "*)           FAMILY=debian ;;
+		*" arch "*)                          FAMILY=arch ;;
 		*) die "unsupported OS: $OS_NAME. Get out your favorite editor and contribute support!" ;;
 	esac
 }
@@ -339,7 +344,8 @@ load_platform() {
 	case $FAMILY in
 		macos)  load_lib macos-lockdown.sh ;;
 		rhel)   load_lib linux-lockdown.sh; load_lib rhel-lockdown.sh ;;
-		debian) load_lib linux-lockdown.sh; load_lib debian-lockdown.sh ;;
+		debian) load_lib linux-lockdown.sh; load_lib ufw-lockdown.sh; load_lib debian-lockdown.sh ;;
+		arch)   load_lib linux-lockdown.sh; load_lib ufw-lockdown.sh; load_lib arch-lockdown.sh ;;
 	esac
 	local fn
 	for fn in platform_check platform_upgrade platform_install_packages \
@@ -455,7 +461,7 @@ confirm() {
 	((DO_FIREWALL))   && steps+=("$FIREWALL_DESC")
 	((DO_SSH))        && steps+=("$ssh")
 	((DO_SYSCTL))     && steps+=("$SYSTEM_DESC")
-	((DO_AUTOUPDATE)) && steps+=("automatic security updates")
+	((DO_AUTOUPDATE)) && steps+=("${AUTOUPDATE_DESC:-automatic security updates}")
 	((${#steps[@]})) || die "every step was skipped; nothing to do"
 	echo "About to apply to $OS_NAME:"
 	printf '  - %s\n' "${steps[@]}"
