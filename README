@@ -1,5 +1,5 @@
-lockdown - baseline security hardening for Linux servers
-=========================================================
+lockdown - baseline security hardening for Linux servers and macOS
+===================================================================
 
 lockdown.sh applies a conservative, widely agreed-upon hardening baseline to a
 fresh or existing server using each distribution's native tooling.
@@ -10,8 +10,8 @@ Supported
                 (dnf, firewalld, dnf-automatic)
   Debian family Debian 11+, Ubuntu 20.04+
                 (apt, ufw, unattended-upgrades)
-
-macOS support is planned.
+  macOS         13 Ventura and newer, Intel and Apple Silicon
+                (softwareupdate, Application Firewall, defaults)
 
 What it does
 ------------
@@ -30,16 +30,32 @@ What it does
   5. Turns on automatic security updates.
   6. Reports whether SELinux / AppArmor is enforcing (it does not change it).
 
+On macOS the same steps map to:
+  1. softwareupdate --install --all (never reboots; on Apple Silicon, macOS
+     updates may still need approving in System Settings).
+  2. Application Firewall on, with stealth mode and logging. It allows or
+     blocks apps rather than ports, so -p is ignored. Remote Login stays
+     reachable.
+  3. The same sshd drop-in. sshd is started per connection, so there is
+     nothing to reload. If Remote Login is off, the settings apply once it is on.
+  4. Instead of sysctl: guest login and guest SMB access are turned off.
+  5. Automatic update checks and downloads, Security Responses and system data
+     files, and App Store app updates. Full macOS upgrades are left to you
+     because they reboot.
+  6. Reports SIP, FileVault and Gatekeeper status.
+
 Re-running it is safe; unchanged files are left alone.
 
 Rollback
 --------
 Before each change, lockdown records the prior state under
-/var/lib/lockdown/runs/<run-id>/ (root-only, mode 0700):
+/var/lib/lockdown/runs/<run-id>/ (macOS: /var/db/lockdown/runs/<run-id>/),
+root-only, mode 0700:
 
   files/...     original copies of every file it modifies (full paths kept);
                 files it creates are noted so rollback deletes them
-  manifest      which files, services (enabled/running) and packages it touched
+  manifest      which files, services (enabled/running), packages, macOS
+                preference values and firewall settings it touched
   sysctl.prev   the live kernel values before they were changed
   info          date, OS, and the options used
 
@@ -47,10 +63,27 @@ Before each change, lockdown records the prior state under
   sudo ./lockdown.sh --rollback -n      # preview undoing the latest run
   sudo ./lockdown.sh --rollback         # undo it; repeat to go further back
 
-Rollback restores files, firewall rules (firewalld zone / ufw), service states
-and kernel values, then validates and reloads sshd. It does not uninstall
-packages lockdown installed (it lists them) or revert package upgrades, and it
-never stops sshd.
+Rollback restores files, firewall rules (firewalld zone / ufw / Application
+Firewall), service states, macOS preferences and kernel values, then validates
+and reloads sshd. It does not uninstall packages lockdown installed (it lists
+them) or revert OS/package upgrades, and it never stops sshd.
+
+Layout
+------
+  lockdown.sh             options, OS detection, the state/rollback engine,
+                          sshd hardening and the overall flow
+  lib/linux-lockdown.sh   shared Linux: systemd units, sysctl, users, packages
+  lib/rhel-lockdown.sh    dnf, firewalld, dnf-automatic, SELinux
+  lib/debian-lockdown.sh  apt, ufw, unattended-upgrades, AppArmor
+  lib/macos-lockdown.sh   softwareupdate, Application Firewall, defaults
+
+lockdown.sh sources the right lib files after detecting the OS and only calls
+their platform_* functions; the contract is documented at the top of
+lockdown.sh. Keep lib/ next to lockdown.sh. lockdown refuses to load a lib
+file that is group- or world-writable, since it runs as root.
+
+To add a platform, write lib/<name>-lockdown.sh implementing that contract and
+add it to detect_os and load_platform in lockdown.sh.
 
 Usage
 -----

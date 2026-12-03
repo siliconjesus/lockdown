@@ -1,7 +1,8 @@
 Items that need to be addressed.
 
-* macOS support
+* Test on real macOS (only simulated so far), including under /bin/bash 3.2
 * Optional fail2ban (needs EPEL on RHEL)
 * auditd rules, password-quality/faillock (pam) settings
 * Optional SELinux/AppArmor enforcement rather than just reporting
+* macOS: pf rules for port-level filtering; screen-lock settings via profile
 * Ansible playbook version
