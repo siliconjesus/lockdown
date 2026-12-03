@@ -1,5 +1,66 @@
-This is extremely old.  I'm going to be spending some time to write out a few of these for modern Operating Systems (MacOS, Red Hat / CentOS and Ubuntu are my first targets).
+lockdown - baseline security hardening for Linux servers
+=========================================================
 
-There are tons of articles on how to lock down your Linux system.  Unfortunately while they agree on large swaths of the GNU/Linux system, there are disagreements.  My goal is to take the absolute best practices and roll them into scripts that help alleviate the issues for systems administrators and end users.
+lockdown.sh applies a conservative, widely agreed-upon hardening baseline to a
+fresh or existing server using each distribution's native tooling.
 
-Converting this to Ansible playbooks in the near future to help make its more standard across platforms.
+Supported
+---------
+  RHEL family   RHEL, Rocky, AlmaLinux, CentOS Stream 8+, Fedora
+                (dnf, firewalld, dnf-automatic)
+  Debian family Debian 11+, Ubuntu 20.04+
+                (apt, ufw, unattended-upgrades)
+
+macOS support is planned.
+
+What it does
+------------
+  1. Installs pending package updates.
+  2. Firewall: default-deny inbound. SSH (on whatever port sshd uses) is always
+     allowed; open anything else with -p. Everything else currently open is
+     CLOSED. On Ubuntu/Debian SSH is rate-limited with `ufw limit`.
+  3. sshd: writes /etc/ssh/sshd_config.d/00-lockdown.conf (root login off,
+     MaxAuthTries 3, no X11 forwarding, idle timeouts, a warning banner) and
+     validates it with `sshd -t` before reloading; it rolls back on failure.
+     With -k, password logins are disabled too, but only if an admin user
+     already has ~/.ssh/authorized_keys.
+  4. sysctl: /etc/sysctl.d/90-lockdown.conf with network (no redirects or source
+     routing, rp_filter, syncookies) and kernel (kptr/dmesg restriction,
+     ptrace scope, unprivileged BPF off) protections.
+  5. Turns on automatic security updates.
+  6. Reports whether SELinux / AppArmor is enforcing (it does not change it).
+
+Re-running it is safe; unchanged files are left alone.
+
+Rollback
+--------
+Before each change, lockdown records the prior state under
+/var/lib/lockdown/runs/<run-id>/ (root-only, mode 0700):
+
+  files/...     original copies of every file it modifies (full paths kept);
+                files it creates are noted so rollback deletes them
+  manifest      which files, services (enabled/running) and packages it touched
+  sysctl.prev   the live kernel values before they were changed
+  info          date, OS, and the options used
+
+  sudo ./lockdown.sh --list-runs        # show recorded runs
+  sudo ./lockdown.sh --rollback -n      # preview undoing the latest run
+  sudo ./lockdown.sh --rollback         # undo it; repeat to go further back
+
+Rollback restores files, firewall rules (firewalld zone / ufw), service states
+and kernel values, then validates and reloads sshd. It does not uninstall
+packages lockdown installed (it lists them) or revert package upgrades, and it
+never stops sshd.
+
+Usage
+-----
+  sudo ./lockdown.sh --dry-run          # see what would change
+  sudo ./lockdown.sh                    # apply, with a confirmation prompt
+  sudo ./lockdown.sh -y -p 80,443 -k    # web server, keys only, no prompt
+
+  ./lockdown.sh --help for every option (each step can be skipped).
+
+Always keep your current SSH session open and test a new login before
+disconnecting.
+
+License: GPL v3 or later (see COPYING).

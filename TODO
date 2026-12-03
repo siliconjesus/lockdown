@@ -1,7 +1,7 @@
 Items that need to be addressed.
 
-* Make sure we're running as root!
-* Finish logic for figuring out which version of Fedora script is running on
-* Determine exactly what is going to be locked down
-* optargs 
-* Flesh out the README with useful information about the script
+* macOS support
+* Optional fail2ban (needs EPEL on RHEL)
+* auditd rules, password-quality/faillock (pam) settings
+* Optional SELinux/AppArmor enforcement rather than just reporting
+* Ansible playbook version
